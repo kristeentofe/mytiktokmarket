@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en" class="bg-gray-100">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TikTok Showcase Market — Grid Viewer</title>
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+
+  <style>
+    body { font-family: 'Poppins', sans-serif; }
+    /* small badge */
+    .sale-badge {
+      background: linear-gradient(90deg,#ff7a00,#ffb86b);
+      color: white;
+      font-weight:600;
+      font-size:12px;
+      padding:4px 6px;
+      border-radius:6px;
+      box-shadow:0 2px 6px rgba(0,0,0,0.12);
+    }
+    .sold-chip { background:#f3f4f6; color:#111827; padding:4px 6px; border-radius:999px; font-size:12px; }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50">
+
+  <header class="max-w-7xl mx-auto px-4 py-6 flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-semibold">Showcase Market Viewer</h1>
+      <p class="text-sm text-gray-600 mt-1">Nagpull lang ng mga item mula sa iyong IndexedDB at ipinapakitang e-commerce grid.</p>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div class="text-sm text-gray-700">Sort by</div>
+      <select id="sortSelect" class="px-3 py-2 border rounded bg-white">
+        <option value="popular">Popular</option>
+        <option value="latest">Latest</option>
+        <option value="topsales">Top Sales</option>
+        <option value="price-asc">Price ↑</option>
+        <option value="price-desc">Price ↓</option>
+      </select>
+      <button id="refreshBtn" class="ml-2 px-3 py-2 bg-yellow-500 text-white rounded">Refresh</button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 pb-16">
+
+    <!-- controls -->
+    <section class="mb-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <input id="searchInput" placeholder="Search title or category..." class="px-3 py-2 border rounded w-80" />
+        <label class="text-sm text-gray-600">Per page</label>
+        <select id="perPageSelect" class="px-2 py-1 border rounded">
+          <option>9</option><option>12</option><option>18</option>
+        </select>
+      </div>
+
+      <!-- optional add form toggle -->
+      <div class="text-right">
+        <button id="toggleAdd" class="px-3 py-2 bg-gray-800 text-white rounded">Toggle Add Product</button>
+      </div>
+    </section>
+
+    <!-- Add form (optional) -->
+    <section id="addSection" class="bg-white p-4 rounded shadow mb-6 hidden">
+      <form id="addForm" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+        <div class="col-span-1 md:col-span-1">
+          <label class="block text-xs text-gray-600 mb-1">Image</label>
+          <input id="addImage" type="file" accept="image/*" class="block w-full" />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-600 mb-1">Title</label>
+          <input id="addTitle" class="w-full px-3 py-2 border rounded" />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-600 mb-1">Price</label>
+          <input id="addPrice" type="number" step="0.01" class="w-full px-3 py-2 border rounded" />
+        </div>
+        <div>
+          <label class="block text-xs text-gray-600 mb-1">Category</label>
+          <input id="addCategory" class="w-full px-3 py-2 border rounded" />
+        </div>
+
+        <div class="md:col-span-4">
+          <label class="block text-xs text-gray-600 mb-1">Description</label>
+          <input id="addDescription" class="w-full px-3 py-2 border rounded" />
+        </div>
+
+        <div class="md:col-span-4 flex gap-2">
+          <button type="submit" class="px-4 py-2 bg-yellow-500 text-white rounded">Add</button>
+          <button id="clearDb" type="button" class="px-4 py-2 bg-red-500 text-white rounded">Clear DB</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- grid -->
+    <section>
+      <div id="grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <!-- cards injected here -->
+      </div>
+    </section>
+
+    <!-- pagination -->
+    <section class="mt-6 flex items-center justify-between">
+      <div id="pagerInfo" class="text-sm text-gray-600"></div>
+      <div class="flex items-center gap-2">
+        <button id="prevBtn" class="px-3 py-1 border rounded">Prev</button>
+        <button id="nextBtn" class="px-3 py-1 border rounded">Next</button>
+      </div>
+    </section>
+
+    <section class="mt-8 text-xs text-gray-500">
+      <p>Notes: This viewer reads from <code>IndexedDB</code> database <strong>"ShowcaseDB"</strong>, object store <strong>"items"</strong>. Expected item fields: <code>id</code>, <code>image</code> (base64 or URL), <code>title</code>, <code>price</code>, <code>category</code>, <code>description</code>, <code>sold</code> (optional).</p>
+    </section>
+  </main>
+
+  <script>
+  /**
+   * Ecommerce grid viewer that pulls items from IndexedDB "ShowcaseDB" / "items"
+   * - supports sorting, searching, pagination
+   * - optional add form to store items (image -> base64)
+   */
+
+  const DB_NAME = 'ShowcaseDB';
+  const STORE = 'items';
+  let db;
+  let allItems = [];
+  let page = 1;
+  let perPage = parseInt(document.getElementById('perPageSelect').value || '9');
+
+  const grid = document.getElementById('grid');
+  const sortSelect = document.getElementById('sortSelect');
+  const searchInput = document.getElementById('searchInput');
+  const perPageSelect = document.getElementById('perPageSelect');
+  const pagerInfo = document.getElementById('pagerInfo');
+  const prevBtn = document.getElementById('prevBtn');
+  const nextBtn = document.getElementById('nextBtn');
+  const refreshBtn = document.getElementById('refreshBtn');
+
+  // Open DB
+  const req = indexedDB.open(DB_NAME, 1);
+  req.onupgradeneeded = e => {
+    db = e.target.result;
+    if (!db.objectStoreNames.contains(STORE)) {
+      db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+    }
+  };
+  req.onsuccess = e => {
+    db = e.target.result;
+    loadAll();
+  };
+  req.onerror = e => console.error('DB open error', e);
+
+  // load all items into memory
+  function loadAll() {
+    const tx = db.transaction(STORE, 'readonly');
+    const store = tx.objectStore(STORE);
+    const r = store.getAll();
+    r.onsuccess = () => {
+      allItems = (r.result || []).map(i => normalizeItem(i));
+      page = 1;
+      renderGrid();
+    };
+    r.onerror = () => {
+      console.error('Could not get all items');
+      allItems = [];
+      renderGrid();
+    }
+  }
+
+  // normalize missing fields
+  function normalizeItem(i) {
+    return {
+      id: i.id,
+      image: i.image || '', // base64 or url
+      title: i.title || 'Untitled',
+      description: i.description || '',
+      price: (i.price !== undefined && i.price !== null && i.price !== '') ? Number(i.price) : 0,
+      category: i.category || 'general',
+      sold: Number(i.sold || 0),
+      createdAt: i.createdAt || (i.createdAt = Date.now())
+    };
+  }
+
+  // sort + filter + paginate then render
+  function renderGrid() {
+    grid.innerHTML = '';
+    const q = (searchInput.value || '').trim().toLowerCase();
+
+    // filter
+    let items = allItems.filter(it => {
+      if (!q) return true;
+      return (it.title || '').toLowerCase().includes(q) ||
+             (it.category || '').toLowerCase().includes(q) ||
+             (it.description || '').toLowerCase().includes(q);
+    });
+
+    // sort
+    const s = sortSelect.value;
+    if (s === 'popular' || s === 'topsales') {
+      items.sort((a,b) => (b.sold||0) - (a.sold||0));
+    } else if (s === 'latest') {
+      items.sort((a,b) => (b.createdAt||0) - (a.createdAt||0));
+    } else if (s === 'price-asc') {
+      items.sort((a,b) => (a.price||0) - (b.price||0));
+    } else if (s === 'price-desc') {
+      items.sort((a,b) => (b.price||0) - (a.price||0));
+    }
+
+    // pagination
+    perPage = parseInt(perPageSelect.value || '9');
+    const total = items.length;
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    if (page > pages) page = pages;
+
+    const start = (page - 1) * perPage;
+    const pageItems = items.slice(start, start + perPage);
+
+    // render cards
+    if (pageItems.length === 0) {
+      grid.innerHTML = '<div class="col-span-full p-6 bg-white rounded text-center text-gray-500">Walang items. Mag-upload gamit ang form o mag-refresh kung may naka-add sa ibang tab.</div>';
+    } else {
+      for (const it of pageItems) {
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded shadow overflow-hidden';
+
+        // build inner html similar to screenshot: image, badges, title, price, sold, actions
+        const imgSrc = it.image || placeholderDataURL(it.title);
+        card.innerHTML = `
+          <div class="relative">
+            <img src="${escapeHtmlAttr(imgSrc)}" alt="${escapeHtmlAttr(it.title)}" class="w-full h-36 object-cover">
+            <div class="absolute left-2 top-2 sale-badge">₱ ${formatPrice(it.price)}</div>
+            <div class="absolute right-2 top-2 bg-white/90 text-xs px-2 py-1 rounded sold-chip">${it.sold || 0} sold</div>
+          </div>
+          <div class="p-3">
+            <h3 class="text-sm font-semibold text-gray-900 mb-1">${escapeHtml(it.title)}</h3>
+            <p class="text-xs text-gray-500 h-10 overflow-hidden">${escapeHtml(it.description || '').slice(0,120)}</p>
+            <div class="mt-3 flex items-center justify-between gap-2">
+              <div class="text-xs text-gray-600">${escapeHtml(it.category)}</div>
+              <div class="flex items-center gap-2">
+                <button class="text-xs px-2 py-1 border rounded text-red-600 hover:bg-red-50" data-id="${it.id}" data-action="delete">Delete</button>
+                <button class="text-xs px-2 py-1 bg-yellow-500 text-white rounded" data-id="${it.id}" data-action="buy">Buy</button>
+              </div>
+            </div>
+          </div>
+        `;
+        grid.appendChild(card);
+      }
+    }
+
+    pagerInfo.textContent = `Showing ${Math.min(total, start+1)} - ${Math.min(total, start + perPage)} of ${total} items • Page ${page} / ${pages}`;
+  }
+
+  // helpers
+  function formatPrice(p) {
+    const num = Number(p || 0);
+    return num.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+  function placeholderDataURL(label) {
+    // small SVG placeholder
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='640' height='400'><rect width='100%' height='100%' fill='#f3f4f6'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='#9ca3af' font-size='24'>${escapeHtml(label || 'No image')}</text></svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+  function escapeHtml(str){ return String(str||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+  function escapeHtmlAttr(s){ return escapeHtml(s).replaceAll('"','&quot;'); }
+
+  // grid actions (delegate)
+  grid.addEventListener('click', e => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const id = Number(btn.dataset.id);
+    const action = btn.dataset.action;
+    if (action === 'delete') {
+      if (!confirm('Delete item id ' + id + '?')) return;
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(id);
+      tx.oncomplete = () => {
+        loadAll();
+      };
+    } else if (action === 'buy') {
+      alert('Pretend buying item id ' + id + ' — implement checkout flow separately.');
+    }
+  });
+
+  // events
+  sortSelect.addEventListener('change', () => { page = 1; renderGrid(); });
+  searchInput.addEventListener('input', () => { page = 1; renderGrid(); });
+  perPageSelect.addEventListener('change', () => { page = 1; renderGrid(); });
+  prevBtn.addEventListener('click', () => { page = Math.max(1, page - 1); renderGrid(); });
+  nextBtn.addEventListener('click', () => { page = page + 1; renderGrid(); });
+  refreshBtn.addEventListener('click', () => loadAll());
+
+  // Toggle add form
+  document.getElementById('toggleAdd').addEventListener('click', () => {
+    document.getElementById('addSection').classList.toggle('hidden');
+  });
+
+  // Add form logic (image => base64)
+  const addForm = document.getElementById('addForm');
+  addForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const file = document.getElementById('addImage').files[0];
+    const title = document.getElementById('addTitle').value.trim() || 'Untitled';
+    const price = parseFloat(document.getElementById('addPrice').value || 0);
+    const category = document.getElementById('addCategory').value.trim() || 'general';
+    const description = document.getElementById('addDescription').value.trim() || '';
+
+    let imageData = '';
+    if (file) {
+      imageData = await fileToBase64(file);
+    }
+
+    const item = {
+      image: imageData,
+      title, price, category, description,
+      sold: 0,
+      createdAt: Date.now()
+    };
+
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).add(item);
+    tx.oncomplete = () => {
+      addForm.reset();
+      loadAll();
+    };
+    tx.onerror = (e) => alert('Could not add item: ' + e);
+  });
+
+  function fileToBase64(file) {
+    return new Promise((res, rej) => {
+      const reader = new FileReader();
+      reader.onload = () => res(reader.result);
+      reader.onerror = (e) => rej(e);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Clear DB (dangerous)
+  document.getElementById('clearDb').addEventListener('click', () => {
+    if (!confirm('Clear ALL items in the ShowcaseDB? This cannot be undone.')) return;
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).clear();
+    tx.oncomplete = () => loadAll();
+  });
+
+  // initial empty render
+  renderGrid();
+  </script>
+</body>
+</html>

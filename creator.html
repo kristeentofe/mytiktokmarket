@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TikTok Showcase Market</title>
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = { darkMode: 'class' }
+  </script>
+
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Poppins', sans-serif; }
+    h1, h2, h3 { font-family: 'Playfair Display', serif; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white">
+
+  <!-- FORM TO ADD ITEMS -->
+  <section class="max-w-3xl mx-auto p-6 mt-10 bg-white dark:bg-gray-800 rounded-lg shadow-md">
+    <h2 class="text-2xl font-bold mb-4 text-gray-900 dark:text-white">Add Product to Showcase</h2>
+    <form id="itemForm" class="grid gap-4">
+      <input type="file" id="image" accept="image/*" class="p-2 border rounded bg-gray-100 text-black" required>
+      <input type="text" id="title" placeholder="Product Title" class="p-2 border rounded text-black" required>
+      <input type="text" id="description" placeholder="Description" class="p-2 border rounded text-black" required>
+      <input type="number" id="price" placeholder="Price" class="p-2 border rounded text-black" required>
+  
+      <select id="category" class="p-2 border rounded text-black" required>
+        <option value="home-supplies">Home Supplies</option>
+        <option value="kitchenware-kitchen-appliances">Kitchenware / Kitchen Appliances</option>
+        <option value="soft-furnishings-textiles">Soft Furnishings / Textiles</option>
+        <option value="household-appliances">Household Appliances</option>
+        <option value="womenswear-underwear">Womenswear & Underwear</option>
+        <option value="shoes">Shoes</option>
+        <option value="beauty-personal-care">Beauty & Personal Care</option>
+        <option value="phones-electronics">Phones & Electronics</option>
+        <option value="computers-office-equipment">Computers & Office Equipment</option>
+        <option value="pet-supplies">Pet Supplies</option>
+        <option value="baby-maternity">Baby & Maternity</option>
+        <option value="sports-outdoors">Sports & Outdoors</option>
+        <option value="toys-hobbies">Toys & Hobbies</option>
+        <option value="furniture">Furniture</option>
+        <option value="tools-hardware">Tools & Hardware</option>
+        <option value="home-improvement">Home Improvement</option>
+        <option value="automotive-motorcycle">Automotive & Motorcycle</option>
+        <option value="fashion-accessories">Fashion Accessories</option>
+        <option value="food-beverages">Food & Beverages</option>
+        <option value="health">Health</option>
+        <option value="books-magazines-audio">Books, Magazines & Audio</option>
+        <option value="jewellery-accessories">Jewellery & Accessories</option>
+      </select>
+
+      <button type="submit" class="bg-yellow-500 hover:bg-yellow-600 text-white px-4 py-2 rounded shadow">
+        Add to Showcase
+      </button>
+    </form>
+  </section>
+
+  <!-- SHOWCASE SECTION -->
+  <section class="relative bg-gray-900 dark:bg-gray-950 py-20 transition">
+    <div class="max-w-5xl mx-auto px-6">
+      <div id="itemsGrid" class="grid md:grid-cols-3 gap-6 bg-white dark:bg-gray-800 rounded-lg shadow-lg p-6 border-2 border-yellow-400">
+        <!-- Items will be inserted here dynamically -->
+      </div>
+      <!-- Button -->
+      <div class="text-center mt-8">
+        <a href="#menu"
+           class="bg-yellow-500 hover:bg-yellow-600 text-white px-6 py-2 rounded-full font-semibold shadow-md">
+          Explore The Showcase Market →
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCRIPT -->
+  <script>
+    let db;
+    const dbName = "ShowcaseDB";
+    const storeName = "items";
+
+    // Open IndexedDB
+    const request = indexedDB.open(dbName, 1);
+
+    request.onupgradeneeded = function(e) {
+      db = e.target.result;
+      if (!db.objectStoreNames.contains(storeName)) {
+        db.createObjectStore(storeName, { keyPath: "id", autoIncrement: true });
+      }
+    };
+
+    request.onsuccess = function(e) {
+      db = e.target.result;
+      displayItems();
+    };
+
+    request.onerror = function(e) {
+      console.error("IndexedDB error:", e.target.errorCode);
+    };
+
+    // Convert file to Base64
+    function getBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Add item to DB
+    document.getElementById("itemForm").addEventListener("submit", async function(e) {
+      e.preventDefault();
+
+      const file = document.getElementById("image").files[0];
+      if (!file) return alert("Please upload an image");
+
+      const base64Image = await getBase64(file);
+
+      const newItem = {
+        image: base64Image, 
+        title: document.getElementById("title").value,
+        description: document.getElementById("description").value,
+        price: parseFloat(document.getElementById("price").value).toFixed(2),
+        category: document.getElementById("category").value
+      };
+
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      store.add(newItem);
+
+      tx.oncomplete = () => {
+        console.log("Item added");
+        displayItems();
+        document.getElementById("itemForm").reset();
+      };
+    });
+
+    // Delete item
+    function deleteItem(id) {
+      const tx = db.transaction(storeName, "readwrite");
+      const store = tx.objectStore(storeName);
+      store.delete(id);
+
+      tx.oncomplete = () => {
+        console.log("Item deleted:", id);
+        displayItems();
+      };
+    }
+
+    // Display items
+    function displayItems() {
+      const grid = document.getElementById("itemsGrid");
+      grid.innerHTML = "";
+
+      const tx = db.transaction(storeName, "readonly");
+      const store = tx.objectStore(storeName);
+      const request = store.getAll();
+
+      request.onsuccess = function(e) {
+        const items = e.target.result;
+        items.forEach(item => {
+          const card = document.createElement("div");
+          card.className = "flex flex-col items-center text-center p-4 border rounded-lg shadow";
+          card.innerHTML = `
+            <img src="${item.image}" alt="${item.title}" class="w-full h-40 object-cover rounded mb-4">
+            <h3 class="text-lg font-bold text-gray-900 dark:text-white">${item.title}</h3>
+            <p class="text-gray-600 dark:text-gray-400 text-sm mt-1">${item.description}</p>
+            <p class="text-gray-400 text-xs mt-1 italic">${item.category}</p>
+            <p class="mt-2 text-yellow-600 font-bold">$${item.price}</p>
+            <button onclick="deleteItem(${item.id})" class="mt-3 bg-red-500 hover:bg-red-600 text-white px-3 py-1 rounded text-sm">
+              Delete
+            </button>
+          `;
+          grid.appendChild(card);
+        });
+      };
+    }
+  </script>
+</body>
+</html>
